@@ -73,6 +73,7 @@ export HF_XET_HIGH_PERFORMANCE=1
 export HF_XET_NUM_CONCURRENT_RANGE_GETS=64
     
 export PATH="/Users/worthington/Documents/dev/archlens/app/dist:$PATH"
+export PATH="$HOME/Documents/dev/edge-dns/cmd:$PATH"
 
 # Sonar
 export SONARQUBE_ORG='mzworthington'

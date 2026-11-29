@@ -51,6 +51,7 @@ if command -v mise &>/dev/null; then
   echo "==> Installing mise tools…"
   mise install
   mise up
+  mise upgrade --bump
 else
   echo "WARN: mise not found; skipping tool installation"
 fi

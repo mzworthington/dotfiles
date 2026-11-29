@@ -36,7 +36,11 @@ fi
 
 if command -v container &>/dev/null; then
   echo "==> Starting Apple container at login…"
-  brew services start container
+  if brew services info container 2>/dev/null | grep -q 'Loaded: true'; then
+    echo "Apple container login agent already loaded"
+  else
+    brew services start container
+  fi
   container system start || true
 fi
 

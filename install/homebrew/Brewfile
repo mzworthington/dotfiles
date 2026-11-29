@@ -35,7 +35,7 @@ brew "prowler"
 brew "scorecard"
 
 brew "cloudflared"
-brew "cloudflare-wrangler"
+brew "wrangler"
 
 # linux filesystem tools
 brew "e2fsprogs"

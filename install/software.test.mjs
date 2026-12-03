@@ -8,10 +8,11 @@ import { fileURLToPath } from "node:url";
 
 const softwareSh = fileURLToPath(new URL("./software.sh", import.meta.url));
 
-test("an already loaded container agent does not abort the install", async () => {
+test("software setup handles a loaded container agent and installs Lighthouse", async () => {
   const root = await mkdtemp(join(tmpdir(), "software-sh-"));
   const bin = join(root, "bin");
   const brewLog = join(root, "brew.log");
+  const miseLog = join(root, "mise.log");
   await mkdir(bin, { recursive: true });
   await writeFile(
     join(bin, "brew"),
@@ -38,6 +39,10 @@ exit 0
   await writeFile(
     join(bin, "mise"),
     `#!/bin/bash
+printf '%s\\n' "$*" >> "$MISE_LOG"
+if [[ "$*" == "exec -- npm list --global lighthouse" ]]; then
+  exit 1
+fi
 exit 0
 `,
   );
@@ -49,6 +54,7 @@ exit 0
     env: {
       ...process.env,
       BREW_LOG: brewLog,
+      MISE_LOG: miseLog,
       INSTALL_AI: "0",
       INSTALL_APPS: "0",
       PATH: `${bin}:/usr/bin:/bin`,
@@ -57,6 +63,8 @@ exit 0
   });
 
   const recorded = await readFile(brewLog, "utf8");
+  const miseCommands = await readFile(miseLog, "utf8");
   assert.match(output, /Software install complete/);
   assert.equal(recorded.includes("services start container"), false);
+  assert.match(miseCommands, /exec -- npm install --global lighthouse/);
 });

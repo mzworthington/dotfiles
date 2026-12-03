@@ -52,6 +52,13 @@ if command -v mise &>/dev/null; then
   mise install
   mise up
   mise upgrade --bump
+
+  if mise exec -- npm list --global lighthouse >/dev/null 2>&1; then
+    echo "Lighthouse already installed"
+  else
+    echo "==> Installing Lighthouse…"
+    mise exec -- npm install --global lighthouse
+  fi
 else
   echo "WARN: mise not found; skipping tool installation"
 fi

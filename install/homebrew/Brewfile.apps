@@ -30,6 +30,8 @@ cask "sonarqube-cli"
 # Tinkering
 cask "swiftbar"
 cask "raspberry-pi-imager"
+brew "picotool"
+brew "probe-rs-tools"
 brew "platformio"
 brew "sdl2" 
 brew "sdl2_image" 

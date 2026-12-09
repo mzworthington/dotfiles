@@ -27,6 +27,7 @@ brew "jasper"
 
 brew "container"
 brew "container-compose"
+cask "docker-desktop"
 
 brew "cryptography"
 brew "bitwarden-cli"

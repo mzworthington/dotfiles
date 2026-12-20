@@ -30,7 +30,7 @@ DOTFILES_DIR=~/.dotfiles DEV_DIRECTORY=~/code ./bootstrap.sh
 3. Installs Oh My Zsh (if missing)
 4. Links dotfiles into `~` via `install/link.sh`
 5. Installs packages via Homebrew + mise via `install/software.sh`
-6. Clones companion repos (e.g. [Waykit](https://github.com/mzworthington/waykit)), then composes kit `default` MCP and writes quality-loop packs
+6. Clones companion repos (e.g. [Waykit](https://github.com/mzworthington/waykit)), then composes kit `default` MCP and applies quality-loop DSL
 
 ## Structure
 
@@ -80,7 +80,7 @@ INSTALL_APPS=0 INSTALL_AI=0 ./bootstrap.sh
 # Update software only
 ./install/software.sh
 
-# Clone/update companion repos, then compose kit default MCP and loop packs
+# Clone/update companion repos, then compose kit default MCP and apply loop DSL
 ./install/repos.sh
 ```
 
@@ -92,7 +92,7 @@ Defined in `install/repos.conf`. Currently:
 
 - **Waykit** → `$DEV_DIRECTORY/waykit` (symlinked to `~/.agents`; existing `$DEV_DIRECTORY/agent-lifecycle-kit` checkouts are reused)
 
-After clone/update, `install/repos.sh` runs `wk mcp default --install`, then in each checkout `wk mcp default --project`, `wk loops setup --write`, `wk loops sync`, and `wk loops status`. The script prints one fleet row for shared loops and one host row per repo (`mcp` and per-repo loop count). If any Automation is still missing, it prints the dashboard checklist once. If `wk` is not installed yet, the script warns and skips MCP and loop setup. A failed Waykit install on that first run also warns and continues. Named session profiles (`sonar`, `cloudflare-ops`) stay session-only; restore happens on the next `repos` run. When the optional Pulumi stack is present, `wk loops sync` records live UUIDs. Otherwise create Automations on the dashboard and paste UUIDs into `.cursor/waykit-loops/overlay.yaml`.
+After clone/update, `install/repos.sh` runs `wk mcp default --install`, then in each checkout `wk mcp default --project`, `wk loops setup --write`, `wk loops apply`, `wk loops sync`, and `wk loops status`. Desired state is `.waykit/loops.yaml`; recorded IDs land in `.waykit/loops-state.yaml`. The script prints one fleet row for shared loops from the mzworthington checkout and one host row per repo (`mcp` and per-repo loop count). If any Automation is still missing, it prints the apply checklist once. If `wk` is not installed yet, the script warns and skips MCP and loop setup. A failed Waykit install on that first run also warns and continues. A failed `wk loops apply` (missing Pulumi token or stack) warns and continues so the fleet update still finishes. Named session profiles (`sonar`, `cloudflare-ops`) stay session-only; restore happens on the next `repos` run. Connect GitHub, Linear, PostHog, Cloudflare Observability, and SonarQube on [cursor.com/agents](https://cursor.com/agents).
 
 ## License
 

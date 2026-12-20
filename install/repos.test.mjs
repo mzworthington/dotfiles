@@ -30,16 +30,19 @@ JSON
     exit 0
   fi
   echo "Quality-loop Automations"
-  echo "0 of 8 recorded"
-  echo "0 of 4 shared recorded"
+  if [[ "$(basename "$(pwd -P)")" == "mzworthington" ]]; then
+    echo "0 of 8 recorded"
+    echo "0 of 4 shared recorded"
+  else
+    echo "0 of 4 recorded"
+    echo "0 of 0 shared recorded"
+  fi
   echo "0 of 4 repo recorded"
   echo "  missing   failed-check     File from a failed required check"
   echo "Next"
+  echo "  wk loops apply"
   echo "  wk loops sync"
-  echo "  Create each Automation at https://cursor.com/automations"
-  echo "  Paste prompts from .cursor/waykit-loops/AUTOMATE.md"
-  echo "  Record each UUID in .cursor/waykit-loops/overlay.yaml"
-  echo "warn  loops  8 Automation(s) have no recorded UUID; paste them into .cursor/waykit-loops/overlay.yaml"
+  echo "warn  loops  4 Automation(s) have no recorded UUID; paste them into .waykit/loops-state.yaml"
   exit 0
 fi
 exit 0
@@ -241,7 +244,11 @@ exit 0
   );
   assert.ok(
     lines.includes(`${realArchlens}\tloops setup --write`),
-    `expected loop pack write in ${realArchlens}, got:\n${recorded}`,
+    `expected loop DSL write in ${realArchlens}, got:\n${recorded}`,
+  );
+  assert.ok(
+    lines.includes(`${realArchlens}\tloops apply .`),
+    `expected loop apply in ${realArchlens}, got:\n${recorded}`,
   );
   assert.ok(
     lines.includes(`${realArchlens}\tloops sync .`),
@@ -261,7 +268,11 @@ exit 0
     );
     assert.ok(
       lines.includes(`${realPath}\tloops setup --write`),
-      `expected loop pack write for ${name} at ${realPath}, got:\n${recorded}`,
+      `expected loop DSL write for ${name} at ${realPath}, got:\n${recorded}`,
+    );
+    assert.ok(
+      lines.includes(`${realPath}\tloops apply .`),
+      `expected loop apply for ${name} at ${realPath}, got:\n${recorded}`,
     );
   }
 });
@@ -323,15 +334,84 @@ exit 0
     `expected no per-repo quality-loop dumps, got ${loopDumps.length}:\n${output}`,
   );
 
-  const nextLists = output.match(/Create each Automation at https:\/\/cursor.com\/automations/g) ?? [];
+  const nextLists = output.match(/^\s*wk loops apply$/gm) ?? [];
   assert.equal(
     nextLists.length,
     1,
-    `expected the dashboard checklist once, got ${nextLists.length}:\n${output}`,
+    `expected the apply checklist once, got ${nextLists.length}:\n${output}`,
   );
+  assert.doesNotMatch(output, /\.cursor\/waykit-loops/);
+  assert.doesNotMatch(output, /AUTOMATE\.md/);
 
   assert.doesNotMatch(output, /Backed up existing/);
   assert.doesNotMatch(output, /Installed profile 'default'/);
+});
+
+test("a failed loops apply warns and still finishes fleet setup", async () => {
+  const root = await mkdtemp(join(tmpdir(), "repos-apply-fail-"));
+  const dev = join(root, "dev");
+  const bin = join(root, "bin");
+  const gitLog = join(root, "git.log");
+  const wkLog = join(root, "wk.log");
+  const archlens = join(dev, "archlens");
+  await mkdir(join(archlens, ".git"), { recursive: true });
+  await mkdir(bin, { recursive: true });
+  await writeFile(
+    join(bin, "git"),
+    `#!/bin/bash
+printf '%s\\n' "$*" >> "$GIT_LOG"
+if [[ "$1" == "clone" ]]; then
+  mkdir -p "$3/.git"
+fi
+exit 0
+`,
+  );
+  await chmod(join(bin, "git"), 0o755);
+  await writeFakeWk(bin, wkLog);
+  await writeFile(
+    join(bin, "wk"),
+    `#!/bin/bash
+printf '%s\\t%s\\n' "$(pwd -P)" "$*" >> "$WK_LOG"
+if [[ "$*" == mcp* ]]; then
+  exit 0
+fi
+if [[ "$*" == "loops apply ." ]]; then
+  echo "cursor:token is missing" >&2
+  exit 1
+fi
+if [[ "$*" == loops* ]]; then
+  echo "Quality-loop Automations"
+  if [[ "$(basename "$(pwd -P)")" == "mzworthington" ]]; then
+    echo "0 of 8 recorded"
+    echo "0 of 4 shared recorded"
+  else
+    echo "0 of 4 recorded"
+    echo "0 of 0 shared recorded"
+  fi
+  echo "0 of 4 repo recorded"
+  exit 0
+fi
+exit 0
+`,
+  );
+  await chmod(join(bin, "wk"), 0o755);
+
+  const output = execFileSync("bash", [join(installDir, "repos.sh")], {
+    cwd: root,
+    env: {
+      ...process.env,
+      DEV_DIRECTORY: dev,
+      GIT_LOG: gitLog,
+      HOME: root,
+      PATH: `${bin}:/usr/bin:/bin`,
+      WK_LOG: wkLog,
+    },
+    encoding: "utf8",
+  });
+
+  assert.match(output, /WARN: archlens loops apply failed; continuing/);
+  assert.match(output, /^\s*fleet\s+shared\s+0\/4/m);
+  assert.match(output, /^\s*archlens\s+default\s+0\/4/m);
 });
 
 test("missing wk warns and still finishes the fleet update", async () => {

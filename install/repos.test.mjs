@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -8,6 +8,20 @@ import { fileURLToPath } from "node:url";
 
 const installDir = dirname(fileURLToPath(import.meta.url));
 const reposConf = join(installDir, "repos.conf");
+
+async function writeFakeWk(bin, logPath) {
+  await writeFile(
+    join(bin, "wk"),
+    `#!/bin/bash
+printf '%s\\t%s\\n' "$(pwd -P)" "$*" >> "$WK_LOG"
+exit 0
+`,
+  );
+  await chmod(join(bin, "wk"), 0o755);
+  if (logPath) {
+    await writeFile(logPath, "");
+  }
+}
 
 function repoPaths(devDirectory) {
   const output = execFileSync(
@@ -57,6 +71,7 @@ exit 0
 `,
   );
   await chmod(join(bin, "git"), 0o755);
+  await writeFakeWk(bin);
 
   execFileSync("bash", [join(installDir, "repos.sh")], {
     cwd: root,
@@ -66,6 +81,7 @@ exit 0
       GIT_LOG: log,
       HOME: root,
       PATH: `${bin}:${process.env.PATH}`,
+      WK_LOG: join(root, "wk.log"),
     },
     encoding: "utf8",
   });
@@ -125,6 +141,7 @@ exec "$REAL_GIT" "$@"
 `,
   );
   await chmod(join(bin, "git"), 0o755);
+  await writeFakeWk(bin);
 
   execFileSync("bash", [join(installDir, "repos.sh")], {
     cwd: root,
@@ -135,6 +152,7 @@ exec "$REAL_GIT" "$@"
       HOME: root,
       PATH: `${bin}:${process.env.PATH}`,
       REAL_GIT: realGit,
+      WK_LOG: join(root, "wk.log"),
     },
     encoding: "utf8",
   });
@@ -144,4 +162,74 @@ exec "$REAL_GIT" "$@"
     "one-remote\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten-local\n",
   );
   assert.equal(execFileSync(realGit, ["-C", archlens, "stash", "list"], { encoding: "utf8" }), "");
+});
+
+test("companion checkouts get kit default MCP and quality-loop packs", async () => {
+  const root = await mkdtemp(join(tmpdir(), "repos-wk-"));
+  const dev = join(root, "dev");
+  const bin = join(root, "bin");
+  const gitLog = join(root, "git.log");
+  const wkLog = join(root, "wk.log");
+  const archlens = join(dev, "archlens");
+  await mkdir(join(archlens, ".git"), { recursive: true });
+  await mkdir(bin, { recursive: true });
+  await writeFile(
+    join(bin, "git"),
+    `#!/bin/bash
+printf '%s\\n' "$*" >> "$GIT_LOG"
+if [[ "$1" == "clone" ]]; then
+  mkdir -p "$3/.git"
+fi
+exit 0
+`,
+  );
+  await chmod(join(bin, "git"), 0o755);
+  await writeFakeWk(bin, wkLog);
+
+  execFileSync("bash", [join(installDir, "repos.sh")], {
+    cwd: root,
+    env: {
+      ...process.env,
+      DEV_DIRECTORY: dev,
+      GIT_LOG: gitLog,
+      HOME: root,
+      PATH: `${bin}:/usr/bin:/bin`,
+      WK_LOG: wkLog,
+    },
+    encoding: "utf8",
+  });
+
+  const recorded = await readFile(wkLog, "utf8");
+  const lines = recorded.trim().split("\n");
+  const realRoot = await realpath(root);
+  const realArchlens = await realpath(archlens);
+  assert.ok(
+    lines.includes(`${realRoot}\tmcp default --install`),
+    `expected user-scope kit default MCP, got:\n${recorded}`,
+  );
+  assert.ok(
+    lines.includes(`${realArchlens}\tmcp default --project`),
+    `expected project MCP compose in ${realArchlens}, got:\n${recorded}`,
+  );
+  assert.ok(
+    lines.includes(`${realArchlens}\tloops setup --write`),
+    `expected loop pack write in ${realArchlens}, got:\n${recorded}`,
+  );
+  assert.ok(
+    lines.includes(`${realArchlens}\tloops status .`),
+    `expected loop status in ${realArchlens}, got:\n${recorded}`,
+  );
+
+  const paths = repoPaths(dev);
+  for (const [name, path] of paths) {
+    const realPath = await realpath(path);
+    assert.ok(
+      lines.includes(`${realPath}\tmcp default --project`),
+      `expected project MCP compose for ${name} at ${realPath}, got:\n${recorded}`,
+    );
+    assert.ok(
+      lines.includes(`${realPath}\tloops setup --write`),
+      `expected loop pack write for ${name} at ${realPath}, got:\n${recorded}`,
+    );
+  }
 });

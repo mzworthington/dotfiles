@@ -30,7 +30,7 @@ DOTFILES_DIR=~/.dotfiles DEV_DIRECTORY=~/code ./bootstrap.sh
 3. Installs Oh My Zsh (if missing)
 4. Links dotfiles into `~` via `install/link.sh`
 5. Installs packages via Homebrew + mise via `install/software.sh`
-6. Clones companion repos (e.g. [Waykit](https://github.com/mzworthington/waykit))
+6. Clones companion repos (e.g. [Waykit](https://github.com/mzworthington/waykit)), then composes kit `default` MCP and writes quality-loop packs
 
 ## Structure
 
@@ -79,6 +79,9 @@ INSTALL_APPS=0 INSTALL_AI=0 ./bootstrap.sh
 
 # Update software only
 ./install/software.sh
+
+# Clone/update companion repos, then compose kit default MCP and loop packs
+./install/repos.sh
 ```
 
 Homebrew `container` is the Docker replacement. `bin/docker` and `bin/docker-compose` translate common Docker commands (`ps`, `images`, `pull`, `compose`, …) onto Apple’s CLI; native commands (`container ls`, `container run`) still work.
@@ -88,6 +91,8 @@ Homebrew `container` is the Docker replacement. `bin/docker` and `bin/docker-com
 Defined in `install/repos.conf`. Currently:
 
 - **Waykit** → `$DEV_DIRECTORY/waykit` (symlinked to `~/.agents`; existing `$DEV_DIRECTORY/agent-lifecycle-kit` checkouts are reused)
+
+After clone/update, `install/repos.sh` runs `wk mcp default --install`, then in each checkout `wk mcp default --project`, `wk loops setup --write`, and `wk loops status`. Named session profiles (`sonar`, `cloudflare-ops`) stay session-only; restore happens on the next `repos` run. Cursor Automations still need to be created on the dashboard; paste UUIDs into `.cursor/waykit-loops/overlay.yaml`.
 
 ## License
 

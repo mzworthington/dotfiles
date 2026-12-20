@@ -4,6 +4,8 @@ local.zsh
 .secrets
 # Waykit session MCP profile name (names only)
 .wk-mcp-profile.stamp
+# wk mcp backups of host MCP files
+**/*.bak.*
 
 # TDD Guard session state (wk tdd-guard)
 .waykit/

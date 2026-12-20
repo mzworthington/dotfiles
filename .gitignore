@@ -11,4 +11,7 @@ local.zsh
 **/*.bak.*
 
 # TDD Guard session state (wk tdd-guard)
-.waykit/
+.waykit/handover/
+.waykit/tdd-guard/
+.waykit/hooks/
+.waykit/loops-state.yaml

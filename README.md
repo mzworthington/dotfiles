@@ -92,7 +92,7 @@ Defined in `install/repos.conf`. Currently:
 
 - **Waykit** → `$DEV_DIRECTORY/waykit` (symlinked to `~/.agents`; existing `$DEV_DIRECTORY/agent-lifecycle-kit` checkouts are reused)
 
-After clone/update, `install/repos.sh` runs `wk mcp default --install`, then in each checkout `wk mcp default --project`, `wk loops setup --write`, and `wk loops status`. If `wk` is not installed yet, the script warns and skips MCP and loop setup. A failed Waykit install on that first run also warns and continues. Named session profiles (`sonar`, `cloudflare-ops`) stay session-only; restore happens on the next `repos` run. Cursor Automations still need to be created on the dashboard; paste UUIDs into `.cursor/waykit-loops/overlay.yaml`.
+After clone/update, `install/repos.sh` runs `wk mcp default --install`, then in each checkout `wk mcp default --project`, `wk loops setup --write`, `wk loops sync`, and `wk loops status`. The script prints one fleet row for shared loops and one host row per repo (`mcp` and per-repo loop count). If any Automation is still missing, it prints the dashboard checklist once. If `wk` is not installed yet, the script warns and skips MCP and loop setup. A failed Waykit install on that first run also warns and continues. Named session profiles (`sonar`, `cloudflare-ops`) stay session-only; restore happens on the next `repos` run. When the optional Pulumi stack is present, `wk loops sync` records live UUIDs. Otherwise create Automations on the dashboard and paste UUIDs into `.cursor/waykit-loops/overlay.yaml`.
 
 ## License
 

@@ -14,6 +14,34 @@ async function writeFakeWk(bin, logPath) {
     join(bin, "wk"),
     `#!/bin/bash
 printf '%s\\t%s\\n' "$(pwd -P)" "$*" >> "$WK_LOG"
+if [[ "$*" == mcp* ]]; then
+  echo "Backed up existing $(pwd)/.cursor/mcp.json -> $(pwd)/.cursor/mcp.json.bak"
+  echo "Installed profile 'default' to $(pwd)/.cursor/mcp.json"
+  echo "Installed profile 'default' to $(pwd)/.mcp.json"
+  echo "Installed profile 'default' to $(pwd)/.vscode/mcp.json"
+  echo "Installed profile 'default' to $(pwd)/.agents/mcp_config.json"
+  exit 0
+fi
+if [[ "$*" == loops* ]]; then
+  if [[ "$*" == *--json* ]]; then
+    cat <<'JSON'
+{"ok":true,"command":"loops","findings":[{"id":"failed-check","status":"fail"},{"id":"scheduled-scout","status":"fail"},{"id":"lighthouse-drop","status":"fail"},{"id":"rum-break","status":"fail"},{"id":"sonar-finding","status":"fail"},{"id":"vendor-pr","status":"fail"},{"id":"hygiene","status":"fail"},{"id":"work-picker","status":"fail"}]}
+JSON
+    exit 0
+  fi
+  echo "Quality-loop Automations"
+  echo "0 of 8 recorded"
+  echo "0 of 4 shared recorded"
+  echo "0 of 4 repo recorded"
+  echo "  missing   failed-check     File from a failed required check"
+  echo "Next"
+  echo "  wk loops sync"
+  echo "  Create each Automation at https://cursor.com/automations"
+  echo "  Paste prompts from .cursor/waykit-loops/AUTOMATE.md"
+  echo "  Record each UUID in .cursor/waykit-loops/overlay.yaml"
+  echo "warn  loops  8 Automation(s) have no recorded UUID; paste them into .cursor/waykit-loops/overlay.yaml"
+  exit 0
+fi
 exit 0
 `,
   );
@@ -216,6 +244,10 @@ exit 0
     `expected loop pack write in ${realArchlens}, got:\n${recorded}`,
   );
   assert.ok(
+    lines.includes(`${realArchlens}\tloops sync .`),
+    `expected loop sync in ${realArchlens}, got:\n${recorded}`,
+  );
+  assert.ok(
     lines.includes(`${realArchlens}\tloops status .`),
     `expected loop status in ${realArchlens}, got:\n${recorded}`,
   );
@@ -232,6 +264,74 @@ exit 0
       `expected loop pack write for ${name} at ${realPath}, got:\n${recorded}`,
     );
   }
+});
+
+test("fleet setup prints one summary line per repo", async () => {
+  const root = await mkdtemp(join(tmpdir(), "repos-summary-"));
+  const dev = join(root, "dev");
+  const bin = join(root, "bin");
+  const gitLog = join(root, "git.log");
+  const wkLog = join(root, "wk.log");
+  const archlens = join(dev, "archlens");
+  await mkdir(join(archlens, ".git"), { recursive: true });
+  await mkdir(bin, { recursive: true });
+  await writeFile(
+    join(bin, "git"),
+    `#!/bin/bash
+printf '%s\\n' "$*" >> "$GIT_LOG"
+if [[ "$1" == "clone" ]]; then
+  mkdir -p "$3/.git"
+fi
+exit 0
+`,
+  );
+  await chmod(join(bin, "git"), 0o755);
+  await writeFakeWk(bin, wkLog);
+
+  const output = execFileSync("bash", [join(installDir, "repos.sh")], {
+    cwd: root,
+    env: {
+      ...process.env,
+      DEV_DIRECTORY: dev,
+      GIT_LOG: gitLog,
+      HOME: root,
+      PATH: `${bin}:/usr/bin:/bin`,
+      WK_LOG: wkLog,
+    },
+    encoding: "utf8",
+  });
+
+  assert.match(
+    output,
+    /^\s*fleet\s+shared\s+0\/4/m,
+    `expected one shared fleet summary line, got:\n${output}`,
+  );
+
+  const paths = repoPaths(dev);
+  for (const name of paths.keys()) {
+    assert.match(
+      output,
+      new RegExp(`^\\s*${name}\\s+.*0/4`, "m"),
+      `expected one summary line for ${name}, got:\n${output}`,
+    );
+  }
+
+  const loopDumps = output.match(/Quality-loop Automations/g) ?? [];
+  assert.equal(
+    loopDumps.length,
+    0,
+    `expected no per-repo quality-loop dumps, got ${loopDumps.length}:\n${output}`,
+  );
+
+  const nextLists = output.match(/Create each Automation at https:\/\/cursor.com\/automations/g) ?? [];
+  assert.equal(
+    nextLists.length,
+    1,
+    `expected the dashboard checklist once, got ${nextLists.length}:\n${output}`,
+  );
+
+  assert.doesNotMatch(output, /Backed up existing/);
+  assert.doesNotMatch(output, /Installed profile 'default'/);
 });
 
 test("missing wk warns and still finishes the fleet update", async () => {

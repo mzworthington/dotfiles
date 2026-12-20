@@ -81,21 +81,81 @@ clone_repo() {
   fi
 }
 
-setup_repo_waykit() {
-  local name="$1"
-  local path="$2"
+run_quiet() {
+  local output=""
+  local status=0
 
-  if [[ ! -d "${path}/.git" ]]; then
-    echo "WARN: skip MCP and loops for ${name}; checkout missing"
+  output="$("$@" 2>&1)" || status=$?
+  if [[ "${status}" -ne 0 ]]; then
+    printf '%s\n' "${output}"
+    return "${status}"
+  fi
+}
+
+loops_ratio() {
+  local text="$1"
+  local kind="${2:-}"
+
+  if [[ -n "${kind}" && "${text}" =~ ([0-9]+)\ of\ ([0-9]+)\ ${kind}\ recorded ]]; then
+    printf '%s/%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
     return 0
   fi
 
-  echo "==> Composing kit default MCP for ${name}…"
-  (cd "${path}" && wk mcp default --project)
-  echo "==> Writing quality-loop pack for ${name}…"
-  (cd "${path}" && wk loops setup --write)
-  echo "==> Quality-loop status for ${name}…"
-  (cd "${path}" && wk loops status .)
+  if [[ "${text}" =~ ([0-9]+)\ of\ ([0-9]+)\ recorded ]]; then
+    printf '%s/%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+    return 0
+  fi
+
+  printf '?\n'
+}
+
+print_host_row() {
+  local name="$1"
+  local mcp="$2"
+  local loops="$3"
+
+  printf '  %-26s  %-8s  %s\n' "${name}" "${mcp}" "${loops}"
+}
+
+print_loops_next() {
+  echo "Next"
+  echo "  wk loops sync"
+  echo "  Create each Automation at https://cursor.com/automations"
+  echo "  Paste prompts from .cursor/waykit-loops/AUTOMATE.md"
+  echo "  Record each UUID in .cursor/waykit-loops/overlay.yaml"
+  echo "  Connect dashboard MCP at https://cursor.com/agents"
+  echo "    GitHub, Linear, PostHog, Cloudflare Observability, SonarQube"
+}
+
+setup_repo_waykit() {
+  local name="$1"
+  local path="$2"
+  local status_out=""
+  local loops="?"
+
+  if [[ ! -d "${path}/.git" ]]; then
+    echo "WARN: skip MCP and loops for ${name}; checkout missing"
+    print_host_row "${name}" "skipped" "-"
+    return 0
+  fi
+
+  run_quiet bash -c 'cd "$1" && wk mcp default --project' bash "${path}"
+  run_quiet bash -c 'cd "$1" && wk loops setup --write' bash "${path}"
+  run_quiet bash -c 'cd "$1" && wk loops sync .' bash "${path}"
+  status_out="$(cd "${path}" && wk loops status . 2>&1)"
+  if [[ -z "${FLEET_SHARED_RATIO}" ]]; then
+    FLEET_SHARED_RATIO="$(loops_ratio "${status_out}" "shared")"
+    print_host_row "fleet" "shared" "${FLEET_SHARED_RATIO}"
+    if [[ "${FLEET_SHARED_RATIO}" != "4/4" && "${FLEET_SHARED_RATIO}" != "?" ]]; then
+      FLEET_LOOPS_PENDING=1
+    fi
+  fi
+  loops="$(loops_ratio "${status_out}" "repo")"
+  print_host_row "${name}" "default" "${loops}"
+
+  if [[ "${loops}" != "4/4" && "${loops}" != "?" ]]; then
+    FLEET_LOOPS_PENDING=1
+  fi
 }
 
 setup_waykit_hosts() {
@@ -107,14 +167,24 @@ setup_waykit_hosts() {
   fi
 
   echo "==> Installing kit default MCP at user scope…"
-  wk mcp default --install
+  run_quiet wk mcp default --install
 
+  echo "==> Companion hosts"
+  print_host_row "repo" "mcp" "loops"
+
+  FLEET_LOOPS_PENDING=0
+  FLEET_SHARED_RATIO=""
   local entry name url path install_script optional
   for entry in "${REPOS[@]}"; do
     IFS='|' read -r name url path install_script optional <<< "${entry}"
     path="$(resolve_repo_path "${name}" "${path}")"
     setup_repo_waykit "${name}" "${path}"
   done
+
+  if [[ "${FLEET_LOOPS_PENDING}" == "1" ]]; then
+    echo
+    print_loops_next
+  fi
 }
 
 for entry in "${REPOS[@]}"; do

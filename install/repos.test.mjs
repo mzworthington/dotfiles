@@ -233,3 +233,88 @@ exit 0
     );
   }
 });
+
+test("missing wk warns and still finishes the fleet update", async () => {
+  const root = await mkdtemp(join(tmpdir(), "repos-no-wk-"));
+  const dev = join(root, "dev");
+  const bin = join(root, "bin");
+  const log = join(root, "git.log");
+  const archlens = join(dev, "archlens");
+  await mkdir(join(archlens, ".git"), { recursive: true });
+  await mkdir(bin, { recursive: true });
+  await writeFile(
+    join(bin, "git"),
+    `#!/bin/bash
+printf '%s\\n' "$*" >> "$GIT_LOG"
+if [[ "$1" == "clone" ]]; then
+  mkdir -p "$3/.git"
+fi
+exit 0
+`,
+  );
+  await chmod(join(bin, "git"), 0o755);
+
+  const output = execFileSync("bash", [join(installDir, "repos.sh")], {
+    cwd: root,
+    env: {
+      ...process.env,
+      DEV_DIRECTORY: dev,
+      GIT_LOG: log,
+      HOME: root,
+      PATH: `${bin}:/usr/bin:/bin`,
+    },
+    encoding: "utf8",
+  });
+
+  assert.match(output, /WARN: wk not on PATH/);
+  const recorded = await readFile(log, "utf8");
+  assert.ok(
+    recorded.includes(`-C ${archlens} pull --ff-only`),
+    `expected fast-forward of ${archlens}, got:\n${recorded}`,
+  );
+});
+
+test("a failed Waykit install warns and continues when wk is missing", async () => {
+  const root = await mkdtemp(join(tmpdir(), "repos-wk-install-"));
+  const dev = join(root, "dev");
+  const bin = join(root, "bin");
+  const log = join(root, "git.log");
+  const waykit = join(dev, "waykit");
+  const archlens = join(dev, "archlens");
+  await mkdir(join(waykit, ".git"), { recursive: true });
+  await mkdir(join(archlens, ".git"), { recursive: true });
+  await writeFile(join(waykit, "install.sh"), "#!/bin/sh\necho 'error: pnpm missing' >&2\nexit 1\n");
+  await chmod(join(waykit, "install.sh"), 0o755);
+  await mkdir(bin, { recursive: true });
+  await writeFile(
+    join(bin, "git"),
+    `#!/bin/bash
+printf '%s\\n' "$*" >> "$GIT_LOG"
+if [[ "$1" == "clone" ]]; then
+  mkdir -p "$3/.git"
+fi
+exit 0
+`,
+  );
+  await chmod(join(bin, "git"), 0o755);
+
+  const output = execFileSync("bash", [join(installDir, "repos.sh")], {
+    cwd: root,
+    env: {
+      ...process.env,
+      DEV_DIRECTORY: dev,
+      GIT_LOG: log,
+      HOME: root,
+      PATH: `${bin}:/usr/bin:/bin`,
+    },
+    encoding: "utf8",
+  });
+
+  assert.match(output, /WARN: .*install/);
+  assert.match(output, /WARN: wk not on PATH/);
+  const recorded = await readFile(log, "utf8");
+  assert.ok(
+    recorded.includes(`-C ${archlens} pull --ff-only`),
+    `expected fleet update to continue to ${archlens}, got:\n${recorded}`,
+  );
+});

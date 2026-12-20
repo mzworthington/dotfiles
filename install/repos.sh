@@ -65,10 +65,18 @@ clone_repo() {
 
   if [[ -n "${install_script}" && -x "${path}/${install_script}" ]]; then
     echo "==> Running ${name} install script…"
+    local install_failed=0
     if command -v mise >/dev/null 2>&1; then
-      (cd "${path}" && mise exec -- "./${install_script}")
+      (cd "${path}" && mise exec -- "./${install_script}") || install_failed=1
     else
-      (cd "${path}" && "./${install_script}")
+      (cd "${path}" && "./${install_script}") || install_failed=1
+    fi
+    if [[ "${install_failed}" == "1" ]]; then
+      if ! PATH="${HOME}/.local/bin:${PATH}" command -v wk >/dev/null 2>&1; then
+        echo "WARN: ${name} install failed and wk is not installed; continuing"
+        return 0
+      fi
+      return 1
     fi
   fi
 }

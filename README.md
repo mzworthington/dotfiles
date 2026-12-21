@@ -82,6 +82,9 @@ INSTALL_APPS=0 INSTALL_AI=0 ./bootstrap.sh
 
 # Clone/update companion repos, then compose kit default MCP and apply loop DSL
 ./install/repos.sh
+
+# Also delete merged pull-request head branches and protect each default branch
+./install/repos.sh --init
 ```
 
 Homebrew `container` is the Docker replacement. `bin/docker` and `bin/docker-compose` translate common Docker commands (`ps`, `images`, `pull`, `compose`, …) onto Apple’s CLI; native commands (`container ls`, `container run`) still work.
@@ -92,7 +95,7 @@ Defined in `install/repos.conf`. Currently:
 
 - **Waykit** → `$DEV_DIRECTORY/waykit` (symlinked to `~/.agents`; existing `$DEV_DIRECTORY/agent-lifecycle-kit` checkouts are reused)
 
-After clone/update, `install/repos.sh` runs `wk mcp default --install`, then in each checkout `wk mcp default --project`, `wk loops setup --write`, `wk loops apply`, `wk loops sync`, and `wk loops status`. Desired state is `.waykit/loops.yaml`; recorded IDs land in `.waykit/loops-state.yaml`. The script prints one fleet row for shared loops from the mzworthington checkout and one host row per repo (`mcp` and per-repo loop count). If any Automation is still missing, it prints the apply checklist once. If `wk` is not installed yet, the script warns and skips MCP and loop setup. A failed Waykit install on that first run also warns and continues. A failed `wk loops apply` (missing Pulumi token or stack) warns and continues so the fleet update still finishes. Named session profiles (`sonar`, `cloudflare-ops`) stay session-only; restore happens on the next `repos` run. Connect GitHub, Linear, PostHog, Cloudflare Observability, and SonarQube on [cursor.com/agents](https://cursor.com/agents).
+After clone/update, `install/repos.sh` runs `wk mcp default --install`, then in each checkout `wk mcp default --project`, `wk loops setup --write`, `wk loops apply`, `wk loops sync`, and `wk loops status`. Pass `--init` to apply GitHub settings on each companion repo: delete the head branch when a pull request merges, and keep an active default-branch ruleset that blocks deletion and force-push. Direct pushes to `main` stay allowed. A daily `repos` run leaves those GitHub settings unchanged. If `gh` is missing, or one repo's GitHub update fails, `--init` warns and continues. Desired state is `.waykit/loops.yaml`; recorded IDs land in `.waykit/loops-state.yaml`. The script prints one fleet row for shared loops from the mzworthington checkout and one host row per repo (`mcp` and per-repo loop count). If any Automation is still missing, it prints the apply checklist once. If `wk` is not installed yet, the script warns and skips MCP and loop setup. A failed Waykit install on that first run also warns and continues. A failed `wk loops apply` (missing Pulumi token or stack) warns and continues so the fleet update still finishes. Named session profiles (`sonar`, `cloudflare-ops`) stay session-only; restore happens on the next `repos` run. Connect GitHub, Linear, PostHog, Cloudflare Observability, and SonarQube on [cursor.com/agents](https://cursor.com/agents).
 
 ## License
 

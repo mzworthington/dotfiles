@@ -498,3 +498,361 @@ exit 0
     `expected fleet update to continue to ${archlens}, got:\n${recorded}`,
   );
 });
+
+test("a default run does not change GitHub repository settings", async () => {
+  const root = await mkdtemp(join(tmpdir(), "repos-no-init-"));
+  const dev = join(root, "dev");
+  const bin = join(root, "bin");
+  const gitLog = join(root, "git.log");
+  const ghLog = join(root, "gh.log");
+  const archlens = join(dev, "archlens");
+  await mkdir(join(archlens, ".git"), { recursive: true });
+  await mkdir(bin, { recursive: true });
+  await writeFile(
+    join(bin, "git"),
+    `#!/bin/bash
+printf '%s\\n' "$*" >> "$GIT_LOG"
+if [[ "$1" == "clone" ]]; then
+  mkdir -p "$3/.git"
+fi
+exit 0
+`,
+  );
+  await chmod(join(bin, "git"), 0o755);
+  await writeFakeWk(bin);
+  await writeFile(
+    join(bin, "gh"),
+    `#!/bin/bash
+printf '%s\\n' "$*" >> "$GH_LOG"
+exit 0
+`,
+  );
+  await chmod(join(bin, "gh"), 0o755);
+  await writeFile(ghLog, "");
+
+  execFileSync("bash", [join(installDir, "repos.sh")], {
+    cwd: root,
+    env: {
+      ...process.env,
+      DEV_DIRECTORY: dev,
+      GH_LOG: ghLog,
+      GIT_LOG: gitLog,
+      HOME: root,
+      PATH: `${bin}:/usr/bin:/bin`,
+      WK_LOG: join(root, "wk.log"),
+    },
+    encoding: "utf8",
+  });
+
+  const recorded = await readFile(ghLog, "utf8");
+  assert.equal(
+    recorded,
+    "",
+    `expected a default run to leave GitHub settings alone, got:\n${recorded}`,
+  );
+});
+
+test("--init deletes head branches when pull requests merge", async () => {
+  const root = await mkdtemp(join(tmpdir(), "repos-init-merge-"));
+  const dev = join(root, "dev");
+  const bin = join(root, "bin");
+  const gitLog = join(root, "git.log");
+  const ghLog = join(root, "gh.log");
+  const archlens = join(dev, "archlens");
+  await mkdir(join(archlens, ".git"), { recursive: true });
+  await mkdir(bin, { recursive: true });
+  await writeFile(
+    join(bin, "git"),
+    `#!/bin/bash
+printf '%s\\n' "$*" >> "$GIT_LOG"
+if [[ "$1" == "clone" ]]; then
+  mkdir -p "$3/.git"
+fi
+exit 0
+`,
+  );
+  await chmod(join(bin, "git"), 0o755);
+  await writeFakeWk(bin);
+  await writeFile(
+    join(bin, "gh"),
+    `#!/bin/bash
+printf '%s\\n' "$*" >> "$GH_LOG"
+if [[ ! -t 0 ]]; then
+  cat >/dev/null
+fi
+if [[ "$1" == "api" && "$*" == *"/rulesets" && "$*" != *"-X"* ]]; then
+  echo "[]"
+fi
+exit 0
+`,
+  );
+  await chmod(join(bin, "gh"), 0o755);
+
+  execFileSync("bash", [join(installDir, "repos.sh"), "--init"], {
+    cwd: root,
+    env: {
+      ...process.env,
+      DEV_DIRECTORY: dev,
+      GH_LOG: ghLog,
+      GIT_LOG: gitLog,
+      HOME: root,
+      PATH: `${bin}:/usr/bin:/bin`,
+      WK_LOG: join(root, "wk.log"),
+    },
+    encoding: "utf8",
+  });
+
+  const recorded = await readFile(ghLog, "utf8");
+  assert.ok(
+    recorded.includes("repo edit mzworthington/archlens --delete-branch-on-merge"),
+    `expected --init to delete merged head branches for archlens, got:\n${recorded}`,
+  );
+});
+
+test("--init protects the default branch from deletion and force-push", async () => {
+  const root = await mkdtemp(join(tmpdir(), "repos-init-protect-"));
+  const dev = join(root, "dev");
+  const bin = join(root, "bin");
+  const gitLog = join(root, "git.log");
+  const ghLog = join(root, "gh.log");
+  const archlens = join(dev, "archlens");
+  await mkdir(join(archlens, ".git"), { recursive: true });
+  await mkdir(bin, { recursive: true });
+  await writeFile(
+    join(bin, "git"),
+    `#!/bin/bash
+printf '%s\\n' "$*" >> "$GIT_LOG"
+if [[ "$1" == "clone" ]]; then
+  mkdir -p "$3/.git"
+fi
+exit 0
+`,
+  );
+  await chmod(join(bin, "git"), 0o755);
+  await writeFakeWk(bin);
+  await writeFile(
+    join(bin, "gh"),
+    `#!/bin/bash
+{
+  printf '%s\\n' "$*"
+  if [[ ! -t 0 ]]; then
+    cat
+  fi
+} >> "$GH_LOG"
+if [[ "$1" == "api" && "$*" == *"/rulesets" && "$*" != *"-X"* && "$*" != *"--method"* ]]; then
+  echo "[]"
+fi
+exit 0
+`,
+  );
+  await chmod(join(bin, "gh"), 0o755);
+
+  execFileSync("bash", [join(installDir, "repos.sh"), "--init"], {
+    cwd: root,
+    env: {
+      ...process.env,
+      DEV_DIRECTORY: dev,
+      GH_LOG: ghLog,
+      GIT_LOG: gitLog,
+      HOME: root,
+      PATH: `${bin}:/usr/bin:/bin`,
+      WK_LOG: join(root, "wk.log"),
+    },
+    encoding: "utf8",
+  });
+
+  const recorded = await readFile(ghLog, "utf8");
+  assert.match(
+    recorded,
+    /api(?: .*)?(?:-X|--method) POST repos\/mzworthington\/archlens\/rulesets/,
+    `expected --init to create a default-branch ruleset for archlens, got:\n${recorded}`,
+  );
+  assert.match(
+    recorded,
+    /"type":\s*"deletion"/,
+    `expected the default-branch ruleset to block deletion, got:\n${recorded}`,
+  );
+  assert.match(
+    recorded,
+    /"type":\s*"non_fast_forward"/,
+    `expected the default-branch ruleset to block force-push, got:\n${recorded}`,
+  );
+});
+
+test("--init updates an existing default-branch ruleset to block deletion and force-push", async () => {
+  const root = await mkdtemp(join(tmpdir(), "repos-init-update-"));
+  const dev = join(root, "dev");
+  const bin = join(root, "bin");
+  const gitLog = join(root, "git.log");
+  const ghLog = join(root, "gh.log");
+  const archlens = join(dev, "archlens");
+  await mkdir(join(archlens, ".git"), { recursive: true });
+  await mkdir(bin, { recursive: true });
+  await writeFile(
+    join(bin, "git"),
+    `#!/bin/bash
+printf '%s\\n' "$*" >> "$GIT_LOG"
+if [[ "$1" == "clone" ]]; then
+  mkdir -p "$3/.git"
+fi
+exit 0
+`,
+  );
+  await chmod(join(bin, "git"), 0o755);
+  await writeFakeWk(bin);
+  await writeFile(
+    join(bin, "gh"),
+    `#!/bin/bash
+{
+  printf '%s\\n' "$*"
+  if [[ ! -t 0 ]]; then
+    cat
+  fi
+} >> "$GH_LOG"
+if [[ "$1" == "api" && "$*" == *"/rulesets/7" && "$*" != *"-X"* && "$*" != *"--method"* ]]; then
+  cat <<'JSON'
+{"id":7,"name":"main","target":"branch","enforcement":"disabled","bypass_actors":[],"conditions":{"ref_name":{"include":["~DEFAULT_BRANCH"],"exclude":[]}},"rules":[{"type":"deletion"}]}
+JSON
+elif [[ "$1" == "api" && "$*" == *"/rulesets" && "$*" != *"/rulesets/"* && "$*" != *"-X"* && "$*" != *"--method"* ]]; then
+  echo '[{"id":7,"name":"main","target":"branch","enforcement":"disabled"}]'
+fi
+exit 0
+`,
+  );
+  await chmod(join(bin, "gh"), 0o755);
+
+  execFileSync("bash", [join(installDir, "repos.sh"), "--init"], {
+    cwd: root,
+    env: {
+      ...process.env,
+      DEV_DIRECTORY: dev,
+      GH_LOG: ghLog,
+      GIT_LOG: gitLog,
+      HOME: root,
+      PATH: `${bin}:/usr/bin:/bin`,
+      WK_LOG: join(root, "wk.log"),
+    },
+    encoding: "utf8",
+  });
+
+  const recorded = await readFile(ghLog, "utf8");
+  assert.match(
+    recorded,
+    /api(?: .*)?(?:-X|--method) PUT repos\/mzworthington\/archlens\/rulesets\/7/,
+    `expected --init to update the existing default-branch ruleset, got:\n${recorded}`,
+  );
+  assert.match(
+    recorded,
+    /"enforcement":\s*"active"/,
+    `expected the updated ruleset to be active, got:\n${recorded}`,
+  );
+  assert.match(
+    recorded,
+    /"type":\s*"non_fast_forward"/,
+    `expected the updated ruleset to block force-push, got:\n${recorded}`,
+  );
+});
+
+test("--init continues to later repos when one GitHub update fails", async () => {
+  const root = await mkdtemp(join(tmpdir(), "repos-init-partial-"));
+  const dev = join(root, "dev");
+  const bin = join(root, "bin");
+  const gitLog = join(root, "git.log");
+  const ghLog = join(root, "gh.log");
+  const archlens = join(dev, "archlens");
+  await mkdir(join(archlens, ".git"), { recursive: true });
+  await mkdir(bin, { recursive: true });
+  await writeFile(
+    join(bin, "git"),
+    `#!/bin/bash
+printf '%s\\n' "$*" >> "$GIT_LOG"
+if [[ "$1" == "clone" ]]; then
+  mkdir -p "$3/.git"
+fi
+exit 0
+`,
+  );
+  await chmod(join(bin, "git"), 0o755);
+  await writeFakeWk(bin);
+  await writeFile(
+    join(bin, "gh"),
+    `#!/bin/bash
+printf '%s\\n' "$*" >> "$GH_LOG"
+if [[ ! -t 0 ]]; then
+  cat >/dev/null
+fi
+if [[ "$*" == *"mzworthington/waykit"* ]]; then
+  echo "HTTP 403" >&2
+  exit 1
+fi
+if [[ "$1" == "api" && "$*" == *"/rulesets" && "$*" != *"-X"* ]]; then
+  echo "[]"
+fi
+exit 0
+`,
+  );
+  await chmod(join(bin, "gh"), 0o755);
+
+  const output = execFileSync("bash", [join(installDir, "repos.sh"), "--init"], {
+    cwd: root,
+    env: {
+      ...process.env,
+      DEV_DIRECTORY: dev,
+      GH_LOG: ghLog,
+      GIT_LOG: gitLog,
+      HOME: root,
+      PATH: `${bin}:/usr/bin:/bin`,
+      WK_LOG: join(root, "wk.log"),
+    },
+    encoding: "utf8",
+  });
+
+  assert.match(output, /WARN: .*waykit/);
+  const recorded = await readFile(ghLog, "utf8");
+  assert.ok(
+    recorded.includes("repo edit mzworthington/archlens --delete-branch-on-merge"),
+    `expected --init to keep applying GitHub settings after waykit failed, got:\n${recorded}`,
+  );
+});
+
+test("--init warns and continues when gh is missing", async () => {
+  const root = await mkdtemp(join(tmpdir(), "repos-init-no-gh-"));
+  const dev = join(root, "dev");
+  const bin = join(root, "bin");
+  const gitLog = join(root, "git.log");
+  const archlens = join(dev, "archlens");
+  await mkdir(join(archlens, ".git"), { recursive: true });
+  await mkdir(bin, { recursive: true });
+  await writeFile(
+    join(bin, "git"),
+    `#!/bin/bash
+printf '%s\\n' "$*" >> "$GIT_LOG"
+if [[ "$1" == "clone" ]]; then
+  mkdir -p "$3/.git"
+fi
+exit 0
+`,
+  );
+  await chmod(join(bin, "git"), 0o755);
+  await writeFakeWk(bin);
+
+  const output = execFileSync("bash", [join(installDir, "repos.sh"), "--init"], {
+    cwd: root,
+    env: {
+      ...process.env,
+      DEV_DIRECTORY: dev,
+      GIT_LOG: gitLog,
+      HOME: root,
+      PATH: `${bin}:/usr/bin:/bin`,
+      WK_LOG: join(root, "wk.log"),
+    },
+    encoding: "utf8",
+  });
+
+  assert.match(output, /WARN: gh not on PATH/);
+  const recorded = await readFile(gitLog, "utf8");
+  assert.ok(
+    recorded.includes(`-C ${archlens} pull --ff-only`),
+    `expected --init to keep updating the fleet when gh is missing, got:\n${recorded}`,
+  );
+});

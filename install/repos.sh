@@ -6,8 +6,19 @@ set -euo pipefail
 
 DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEV_DIRECTORY="${DEV_DIRECTORY:-$HOME/Documents/dev}"
+INIT_GITHUB=0
 # shellcheck source=/dev/null
 source "${DOTFILES_DIR}/install/repos.conf"
+
+for arg in "$@"; do
+  case "${arg}" in
+    --init) INIT_GITHUB=1 ;;
+    *)
+      echo "ERROR: unknown argument ${arg}" >&2
+      exit 1
+      ;;
+  esac
+done
 
 resolve_repo_path() {
   local name="$1"
@@ -175,6 +186,109 @@ setup_repo_waykit() {
   fi
 }
 
+github_slug() {
+  local url="$1"
+
+  url="${url%.git}"
+  url="${url#https://github.com/}"
+  url="${url#git@github.com:}"
+  printf '%s\n' "${url}"
+}
+
+default_branch_ruleset_id() {
+  python3 -c '
+import json, sys
+for ruleset in json.load(sys.stdin):
+    if ruleset.get("target") in (None, "branch"):
+        print(ruleset["id"])
+        break
+'
+}
+
+protected_ruleset_payload() {
+  local mode="$1"
+
+  python3 -c '
+import json, sys
+
+mode = sys.argv[1]
+required = [{"type": "deletion"}, {"type": "non_fast_forward"}]
+if mode == "create":
+    payload = {
+        "name": "main",
+        "target": "branch",
+        "enforcement": "active",
+        "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+        "rules": required,
+    }
+else:
+    current = json.load(sys.stdin)
+    rules = list(current.get("rules") or [])
+    present = {rule.get("type") for rule in rules}
+    for rule in required:
+        if rule["type"] not in present:
+            rules.append(rule)
+    payload = {
+        "name": current.get("name") or "main",
+        "target": current.get("target") or "branch",
+        "enforcement": "active",
+        "bypass_actors": current.get("bypass_actors") or [],
+        "conditions": current.get("conditions")
+        or {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+        "rules": rules,
+    }
+json.dump(payload, sys.stdout)
+' "${mode}"
+}
+
+protect_default_branch() {
+  local slug="$1"
+  local listed=""
+  local ruleset_id=""
+  local current=""
+
+  listed="$(gh api "repos/${slug}/rulesets")" || return 1
+  ruleset_id="$(printf "%s" "${listed}" | default_branch_ruleset_id)" || return 1
+  if [[ -z "${ruleset_id}" ]]; then
+    protected_ruleset_payload create | gh api -X POST "repos/${slug}/rulesets" --input - || return 1
+    return 0
+  fi
+
+  current="$(gh api "repos/${slug}/rulesets/${ruleset_id}")" || return 1
+  printf "%s" "${current}" | protected_ruleset_payload update | gh api -X PUT "repos/${slug}/rulesets/${ruleset_id}" --input - || return 1
+}
+
+init_github_repo() {
+  local name="$1"
+  local url="$2"
+  local slug=""
+
+  slug="$(github_slug "${url}")"
+  echo "==> Initializing GitHub settings for ${name}…"
+  gh repo edit "${slug}" --delete-branch-on-merge || return 1
+  protect_default_branch "${slug}" || return 1
+}
+
+init_github_repos() {
+  local entry name url path install_script optional
+
+  if [[ "${INIT_GITHUB}" != "1" ]]; then
+    return 0
+  fi
+
+  if ! command -v gh >/dev/null 2>&1; then
+    echo "WARN: gh not on PATH; skip GitHub repository init"
+    return 0
+  fi
+
+  for entry in "${REPOS[@]}"; do
+    IFS='|' read -r name url path install_script optional <<< "${entry}"
+    if ! init_github_repo "${name}" "${url}"; then
+      echo "WARN: GitHub init failed for ${name}; continuing"
+    fi
+  done
+}
+
 setup_waykit_hosts() {
   export PATH="${HOME}/.local/bin:${PATH}"
 
@@ -219,5 +333,7 @@ for entry in "${REPOS[@]}"; do
   IFS='|' read -r name url path install_script optional <<< "${entry}"
   clone_repo "${name}" "${url}" "${path}" "${install_script}" "${optional}"
 done
+
+init_github_repos
 
 setup_waykit_hosts
